@@ -23,6 +23,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import io.github.thebusybiscuit.mobcapturer.MobCapturer;
 import io.github.thebusybiscuit.mobcapturer.adapters.InventoryAdapter;
 import io.github.thebusybiscuit.mobcapturer.adapters.MobAdapter;
 import io.github.thebusybiscuit.mobcapturer.setup.Keys;
@@ -95,35 +96,52 @@ public class MobEgg<T extends LivingEntity> extends SimpleSlimefunItem<ItemUseHa
                 Location blockCenter = location.clone().add(0.5, 0, 0.5);
 
                 if (canPlaceMob(e.getPlayer(), location)) {
-                    T entity = b.getWorld().spawn(blockCenter, adapter.getEntityClass());
-
                     PersistentDataContainer container = e.getItem().getItemMeta().getPersistentDataContainer();
                     JsonObject json = container.get(Keys.DATA, adapter);
-                    ItemUtils.consumeItem(e.getItem(), false);
 
-                    if (json != null) {
-                        adapter.apply(entity, json);
+                    T entity = b.getWorld().spawn(blockCenter, adapter.getEntityClass());
 
-                        if (adapter instanceof InventoryAdapter) {
-                            Map<String, ItemStack> inventory = new HashMap<>();
+                    // The spawn may have been cancelled (entity limits, region flags...).
+                    // Keep the egg in that case, otherwise the mob and everything it carries is lost.
+                    if (!entity.isValid()) {
+                        return;
+                    }
 
-                            try (Reader reader = new StringReader(container.get(Keys.INVENTORY, PersistentDataType.STRING))) {
-                                FileConfiguration yaml = YamlConfiguration.loadConfiguration(reader);
+                    try {
+                        if (json != null) {
+                            adapter.apply(entity, json);
 
-                                for (String key : yaml.getKeys(true)) {
-                                    Object obj = yaml.get(key);
+                            if (adapter instanceof InventoryAdapter) {
+                                Map<String, ItemStack> inventory = new HashMap<>();
+                                String inventoryData = container.get(Keys.INVENTORY, PersistentDataType.STRING);
 
-                                    if (obj instanceof ItemStack item) {
-                                        inventory.put(key, item);
+                                if (inventoryData != null) {
+                                    try (Reader reader = new StringReader(inventoryData)) {
+                                        FileConfiguration yaml = YamlConfiguration.loadConfiguration(reader);
+
+                                        for (String key : yaml.getKeys(true)) {
+                                            Object obj = yaml.get(key);
+
+                                            if (obj instanceof ItemStack item) {
+                                                inventory.put(key, item);
+                                            }
+                                        }
                                     }
                                 }
-                            } catch (IOException x) {
-                                x.printStackTrace();
-                            }
 
-                            ((InventoryAdapter<T>) adapter).applyInventory(entity, inventory);
+                                ((InventoryAdapter<T>) adapter).applyInventory(entity, inventory);
+                            }
                         }
+                    } catch (Exception | LinkageError x) {
+                        // Restoring failed: remove the half-initialized mob and keep the egg.
+                        entity.remove();
+                        MobCapturer.getInstance().getLogger().log(java.util.logging.Level.WARNING, x,
+                            () -> "Failed to release a " + adapter.getEntityClass().getSimpleName() + " from a mob egg, the egg was not consumed");
+                        return;
                     }
+
+                    // Only consume the egg once the mob has been fully restored.
+                    ItemUtils.consumeItem(e.getItem(), false);
                 }
             }
         };

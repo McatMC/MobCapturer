@@ -122,7 +122,13 @@ public interface MobAdapter<T extends LivingEntity> extends PersistentDataType<S
             }
         }
 
-        entity.setHealth(json.get("_health").getAsDouble());
+        // Clamp to the restored max health, setHealth() throws if the value is out of range.
+        AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
+        double health = json.get("_health").getAsDouble();
+        if (maxHealth != null) {
+            health = Math.min(health, maxHealth.getValue());
+        }
+        entity.setHealth(Math.max(0, health));
         entity.setAbsorptionAmount(json.get("_absorption").getAsDouble());
         entity.setRemoveWhenFarAway(json.get("_removeWhenFarAway").getAsBoolean());
 
