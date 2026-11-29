@@ -32,6 +32,9 @@ import io.github.thebusybiscuit.slimefun4.libraries.dough.config.Config;
  */
 public class PelletListener implements Listener {
 
+    /** Upper bound for the serialized inventory carried by a single mob egg (characters). */
+    private static final int MAX_INVENTORY_DATA_LENGTH = 262_144;
+
     private final MobCapturer plugin;
 
     public PelletListener(@Nonnull MobCapturer plugin) {
@@ -90,6 +93,16 @@ public class PelletListener implements Listener {
 
         if (egg != null) {
             ItemStack item = egg.getEggItem(entity);
+
+            // Refuse eggs that would carry other mob eggs (in any nesting depth, e.g. inside a
+            // shulker box in a donkey chest) or an excessive amount of item data. Nested eggs grow
+            // without bound and end up as oversized items that kick players / bloat chunk data.
+            String inventory = item.getItemMeta().getPersistentDataContainer().get(Keys.INVENTORY, org.bukkit.persistence.PersistentDataType.STRING);
+            if (inventory != null && (inventory.length() > MAX_INVENTORY_DATA_LENGTH
+                || inventory.contains(Keys.DATA.toString()) || inventory.contains(Keys.INVENTORY.toString()))) {
+                return Optional.empty();
+            }
+
             return Optional.of(item);
         } else {
             return Optional.empty();
